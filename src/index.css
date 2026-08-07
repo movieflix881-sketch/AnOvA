@@ -1,0 +1,176 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Poppins:wght@500;600;700;800;900&display=swap');
+@import "tailwindcss" source(none);
+@source "../src";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-bg: #0a0a12;
+  --color-background: #0a0a12;
+  --color-surface: #0e0e1e;
+  --color-card: #120d2b;
+  --color-card-hover: #1e1347;
+  
+  --color-primary: #1e3ec9;
+  --color-primary-hover: #7a1fb3;
+  --color-accent: #a855f7;
+  
+  --color-foreground: #f0f0f5;
+  --color-muted: #120d2b;
+  --color-muted-foreground: #a09cb0;
+  
+  --color-border: rgba(168, 85, 247, 0.2);
+  --color-input: #120d2b;
+  --color-ring: #a855f7;
+  
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
+}
+
+:root {
+  --deep-blue: #0d1b6e;
+  --bright-blue: #1e3ec9;
+  --deep-purple: #3d0a5c;
+  --bright-purple: #7a1fb3;
+  --glow-purple: #a855f7;
+  --bg-dark: #0a0a12;
+  
+  --bg: #0a0a12;
+  --surface: #0e0e1e;
+  --card: #120d2b;
+  --blue-accent: #1e3ec9;
+  --purple-accent: #7a1fb3;
+  --red-accent: #a855f7;
+  
+  background-color: #0a0a12;
+  color: #f0f0f5;
+}
+
+html {
+  max-width: 100vw;
+  background-color: #0a0a12;
+  color: #f0f0f5;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  max-width: 100vw;
+  background: var(--bg-dark);
+  font-family: 'Poppins', 'Inter', -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  color: #f0f0f5;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+#root {
+  max-width: 100vw;
+  min-height: 100vh;
+}
+
+/* Hide scrollbars */
+.scrollbar-none::-webkit-scrollbar,
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none,
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0a0a12; }
+::-webkit-scrollbar-thumb {
+  background: #1e1347;
+  border-radius: 9999px;
+  border: 1px solid rgba(168, 85, 247, 0.2);
+}
+::-webkit-scrollbar-thumb:hover { background: #7a1fb3; }
+
+/* Metallic Glossy Gradient Hero Section */
+.hero {
+  background: linear-gradient(135deg, var(--deep-blue), var(--bright-blue) 40%, var(--bright-purple) 70%, var(--deep-purple));
+  position: relative;
+}
+
+/* Metallic Sparkle & Glitter Texture Effect */
+.glitter-texture {
+  background-image: 
+    radial-gradient(circle at 15% 20%, rgba(168, 85, 247, 0.3) 0%, transparent 25%),
+    radial-gradient(circle at 85% 70%, rgba(30, 62, 201, 0.35) 0%, transparent 30%),
+    radial-gradient(2px 2px at 20px 30px, #ffffff, rgba(0,0,0,0)),
+    radial-gradient(2px 2px at 40px 70px, #a855f7, rgba(0,0,0,0)),
+    radial-gradient(1px 1px at 90px 40px, #ffffff, rgba(0,0,0,0)),
+    radial-gradient(2px 2px at 160px 120px, #1e3ec9, rgba(0,0,0,0)),
+    radial-gradient(1.5px 1.5px at 230px 190px, #ffffff, rgba(0,0,0,0));
+  background-repeat: repeat;
+  background-size: cover, cover, 180px 180px, 180px 180px, 180px 180px, 180px 180px, 180px 180px;
+  animation: metallicShimmer 12s infinite alternate ease-in-out;
+}
+
+@keyframes metallicShimmer {
+  0% { opacity: 0.85; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.01); }
+  100% { opacity: 0.85; transform: scale(1); }
+}
+
+/* Gradient Text for Headings */
+.gradient-text {
+  background: linear-gradient(90deg, var(--bright-blue), var(--glow-purple), var(--bright-purple));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Primary Button with Purple/Blue Glow */
+.btn-primary {
+  background: linear-gradient(90deg, var(--bright-blue), var(--bright-purple));
+  border: none;
+  border-radius: 12px;
+  transition: all 0.3s ease;
+  color: #ffffff;
+}
+.btn-primary:hover {
+  box-shadow: 0 0 20px var(--glow-purple);
+  transform: translateY(-2px);
+}
+
+/* Card Hover Effects */
+.card-glow-hover {
+  transition: all 0.3s ease;
+}
+.card-glow-hover:hover {
+  box-shadow: 0 0 25px rgba(168, 85, 247, 0.4);
+  transform: scale(1.03);
+  border-color: rgba(168, 85, 247, 0.6);
+}
+
+/* Moonlight Glass Navigation Bar */
+.glass-nav {
+  background: rgba(10, 10, 18, 0.85);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, rgba(30, 62, 201, 0.4), rgba(168, 85, 247, 0.5), rgba(122, 31, 179, 0.4)) 1;
+}
+
+.glass-card {
+  background: rgba(18, 13, 43, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(168, 85, 247, 0.18);
+}
+
+/* Clean scroll behavior without disappearing glitch */
+nav, .glass-nav {
+  transform: translateZ(0);
+}
+
