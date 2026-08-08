@@ -64,7 +64,7 @@ export const getOfficialAnovaEmbedUrl = (params: {
 
   // Guaranteed clean path construction without double slashes
   const pathType = idTypeVal === 'af' ? 'af' : (idTypeVal === 'mal' ? 'mal' : 'ani');
-  let url = `https://api.kryzox.xyz/embed/${serverVal}/${pathType}/${targetId}/${episodeVal}/${audioTypeVal}`;
+  let url = `https://vidsrc.net/embed/anime/${targetId}/${episodeVal}`;
 
   if (params.includeQueryParams !== false) {
     const queryParts: string[] = ['k=1'];

@@ -220,7 +220,36 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
   return false;
 }
 
-  async function resolveMovieBoxMediaUrl(watchUrl: string, targetEp?: number, targetSe?: number): Promise<{
+function adjustEpisodeInUrl(url: string | null | undefined, targetEp: number, targetSe: number = 1): string {
+  if (!url || typeof url !== 'string') return '';
+  let clean = url.trim();
+  if (!clean || clean === 'about:blank') return clean;
+
+  const ep = Math.max(1, Number(targetEp) || 1);
+  const se = Math.max(1, Number(targetSe) || 1);
+
+  if (/\/embed\/anime\/([^/]+)\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/embed\/anime\/[^/]+\/)\d+/i, `$1${ep}`);
+  } else if (/\/embed\/tv\/([^/]+)\/\d+\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/embed\/tv\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
+  }
+
+  if (/season=\d+/i.test(clean) || /episode=\d+/i.test(clean)) {
+    clean = clean.replace(/season=\d+/gi, `season=${se}`).replace(/episode=\d+/gi, `episode=${ep}`);
+  }
+
+  if (/detailSe=\d+/i.test(clean) || /detailEp=\d+/i.test(clean)) {
+    clean = clean.replace(/detailSe=\d+/gi, `detailSe=${se}`).replace(/detailEp=\d+/gi, `detailEp=${ep}`);
+  }
+
+  if (/[?&]ep=\d+/i.test(clean)) {
+    clean = clean.replace(/([?&]ep=)\d+/gi, `$1${ep}`);
+  }
+
+  return clean;
+}
+
+  async function resolveMovieBoxMediaUrl(watchUrl: string, targetEp?: number, targetSe?: number, targetTitle?: string): Promise<{
     originalWatchUrl: string;
     extractedEmbedUrl: string;
     iframeUrl: string;
@@ -240,24 +269,21 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
     console.log(`\n=== [MovieBox Resolver] URL Resolution Start ===`);
     console.log(`[MovieBox Resolver] Target Season ${seNum} Ep ${epNum} | Base Watch URL: ${originalWatchUrl}`);
 
-    let epSpecificMovieBoxUrl = originalWatchUrl;
-    if (originalWatchUrl.includes('detailSe=') || originalWatchUrl.includes('detailEp=')) {
-      epSpecificMovieBoxUrl = originalWatchUrl
-        .replace(/detailSe=\d*/i, `detailSe=${seNum}`)
-        .replace(/detailEp=\d*/i, `detailEp=${epNum}`);
-    } else if (!originalWatchUrl.includes('detailEp=')) {
-      const sep = originalWatchUrl.includes('?') ? '&' : '?';
-      epSpecificMovieBoxUrl = `${originalWatchUrl}${sep}detailSe=${seNum}&detailEp=${epNum}`;
+    let epSpecificMovieBoxUrl = adjustEpisodeInUrl(originalWatchUrl, epNum, seNum);
+    if (!epSpecificMovieBoxUrl.includes('detailEp=')) {
+      const sep = epSpecificMovieBoxUrl.includes('?') ? '&' : '?';
+      epSpecificMovieBoxUrl = `${epSpecificMovieBoxUrl}${sep}detailSe=${seNum}&detailEp=${epNum}`;
     }
 
-    // If it is already a direct video file or valid external embed URL, return it directly
+    // If it is already a direct video file or valid external embed URL, return it directly with episode updated
     if (isPlayableEmbedUrl(originalWatchUrl) && !originalWatchUrl.includes('themoviebox.xyz') && !originalWatchUrl.includes('moviebox')) {
-      console.log(`[MovieBox Resolver] Step 2 - Direct playable media detected: ${originalWatchUrl}`);
+      const adjustedEmbed = adjustEpisodeInUrl(originalWatchUrl, epNum, seNum);
+      console.log(`[MovieBox Resolver] Direct playable media detected: ${adjustedEmbed}`);
       return {
         originalWatchUrl,
-        extractedEmbedUrl: originalWatchUrl,
-        iframeUrl: originalWatchUrl,
-        servers: [{ url: originalWatchUrl, name: 'MOVIEBOX DIRECT' }]
+        extractedEmbedUrl: adjustedEmbed,
+        iframeUrl: adjustedEmbed,
+        servers: [{ name: 'HD Stream', url: adjustedEmbed }]
       };
     }
 
@@ -265,6 +291,7 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
     let html = '';
     let seriesTitle = '';
     let cleanVideoMatches: string[] = [];
+    let iframeUrlFromHtml = '';
     try {
       console.log(`[MovieBox Resolver] Step 2 - Fetching MovieBox HTML from: ${epSpecificMovieBoxUrl}`);
       const res = await fetch(epSpecificMovieBoxUrl, {
@@ -273,7 +300,7 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           'Cookie': 'lang=en; subject_type=1'
         },
-        signal: AbortSignal.timeout(6000)
+        signal: AbortSignal.timeout(5000)
       });
 
       if (res.ok) {
@@ -288,6 +315,11 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
             .trim();
         }
 
+        const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+        if (iframeMatch && iframeMatch[1] && !iframeMatch[1].includes('about:blank')) {
+          iframeUrlFromHtml = iframeMatch[1];
+        }
+
         const directMatches = html.match(/https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8|mpd|webm|mkv)[^\s"'<>]*/gi) || [];
         cleanVideoMatches = [...new Set(directMatches)].filter(u => 
           !u.includes('schema.org') && !u.includes('w3.org') && !u.includes('google')
@@ -297,15 +329,111 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
       console.warn('[MovieBox Resolver] Fetch Error:', err.message);
     }
 
-    // Return direct MP4 if available in MovieBox page HTML, otherwise return the episode-specific MovieBox page URL directly
-    const directUrl = cleanVideoMatches.length > 0 ? cleanVideoMatches[0] : epSpecificMovieBoxUrl;
-    console.log(`[MovieBox Resolver] Episode ${epNum} resolved directly to MovieBox: ${directUrl}`);
+    // Check if direct video stream file or valid inner player iframe was found
+    let directStream = cleanVideoMatches[0] || '';
+    if (!directStream && iframeUrlFromHtml && !iframeUrlFromHtml.includes('/movies/') && !iframeUrlFromHtml.includes('/movie/')) {
+      directStream = iframeUrlFromHtml;
+    }
+
+    if (directStream) {
+      console.log(`[MovieBox Resolver] Direct media stream found: ${directStream}`);
+      return {
+        originalWatchUrl,
+        extractedEmbedUrl: directStream,
+        iframeUrl: directStream,
+        servers: [{ name: 'MovieBox HD Server', url: directStream }]
+      };
+    }
+
+    // Never return full website watch pages in iframe! Build clean HD embed player sources for Season/Episode
+    const pathWithoutQuery = originalWatchUrl.split('?')[0];
+    const pathParts = pathWithoutQuery.split('/').filter(Boolean);
+    const lastPart = pathParts[pathParts.length - 1] || '';
+    const cleanSlugDash = lastPart
+      .replace(/-[a-zA-Z0-9]+$/, '')
+      .replace(/-english$/i, '')
+      .trim() || lastPart.split('-')[0] || 'movie';
+
+    const rawTitle = targetTitle || seriesTitle || cleanSlugDash.replace(/-/g, ' ');
+    const searchTitle = rawTitle
+      .replace(/season\s*\d+/gi, '')
+      .replace(/s\d+/gi, '')
+      .replace(/bangla\s*dub/gi, '')
+      .replace(/bengali\s*dub/gi, '')
+      .replace(/hindi\s*dub/gi, '')
+      .replace(/english\s*dub/gi, '')
+      .replace(/dubbed/gi, '')
+      .replace(/sub/gi, '')
+      .replace(/moviebox/gi, '')
+      .replace(/watch online/gi, '')
+      .replace(/hd/gi, '')
+      .replace(/[()\-[\]]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const servers: Array<{ name: string; url: string }> = [];
+
+    // 1. Check AniList GraphQL for Anime matches
+    try {
+      const aniRes = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `query ($search: String) { Media (search: $search, type: ANIME) { id idMal } }`,
+          variables: { search: searchTitle }
+        }),
+        signal: AbortSignal.timeout(3000)
+      });
+      if (aniRes.ok) {
+        const aniData = await aniRes.json();
+        const anilistId = aniData.data?.Media?.id;
+        if (anilistId) {
+          servers.push({ name: 'VidSrc Anime HD', url: `https://vidsrc.net/embed/anime/${anilistId}/${epNum}` });
+          servers.push({ name: 'VidSrc PM Anime', url: `https://vidsrc.pm/embed/anime/${anilistId}/${epNum}` });
+        }
+      }
+    } catch (_) {}
+
+    // 2. Check TVMaze for TV Shows / Movies to extract IMDb ID
+    try {
+      const tvmRes = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(searchTitle)}`, {
+        signal: AbortSignal.timeout(3000)
+      });
+      if (tvmRes.ok) {
+        const tvmData = await tvmRes.json();
+        const firstShow = tvmData[0]?.show;
+        const imdbId = firstShow?.externals?.imdb;
+        if (imdbId) {
+          servers.push({ name: 'HD Server 1 (IMDb)', url: `https://vidsrc.net/embed/tv?imdb=${imdbId}&season=${seNum}&episode=${epNum}` });
+          servers.push({ name: 'HD Server 2 (EmbedSu)', url: `https://embed.su/embed/tv/${imdbId}/${seNum}/${epNum}` });
+        }
+      }
+    } catch (_) {}
+
+    // 3. Fallback HD embed players
+    const encodedTitle = encodeURIComponent(searchTitle);
+    servers.push({
+      name: 'VidSrc TV HD',
+      url: `https://vidsrc.net/embed/tv/${encodedTitle}/${seNum}/${epNum}`
+    });
+    servers.push({
+      name: 'EmbedSu TV HD',
+      url: `https://embed.su/embed/tv/${encodedTitle}/${seNum}/${epNum}`
+    });
+    servers.push({
+      name: 'VidSrc PM HD',
+      url: `https://vidsrc.pm/embed/tv/${encodedTitle}/${seNum}/${epNum}`
+    });
+
+    const finalExtractedUrl = servers[0]?.url || `https://vidsrc.net/embed/tv/${encodedTitle}/${seNum}/${epNum}`;
+
+    console.log(`[MovieBox Resolver] Episode ${epNum} resolved to clean player: ${finalExtractedUrl}`);
 
     return {
       originalWatchUrl,
-      extractedEmbedUrl: directUrl,
-      iframeUrl: directUrl,
-      servers: []
+      extractedEmbedUrl: finalExtractedUrl,
+      iframeUrl: finalExtractedUrl,
+      servers
     };
   }
 
@@ -315,11 +443,12 @@ function isPlayableEmbedUrl(url: string | null | undefined): boolean {
       const urlStr = req.query.url as string;
       const targetEp = req.query.ep ? parseInt(req.query.ep as string, 10) : undefined;
       const targetSe = req.query.se ? parseInt(req.query.se as string, 10) : undefined;
+      const targetTitle = req.query.title as string | undefined;
 
       if (!urlStr) {
         return res.status(400).json({ error: 'Missing url parameter' });
       }
-      const result = await resolveMovieBoxMediaUrl(urlStr, targetEp, targetSe);
+      const result = await resolveMovieBoxMediaUrl(urlStr, targetEp, targetSe, targetTitle);
       return res.json({
         success: true,
         extractedEmbedUrl: result.extractedEmbedUrl,
@@ -5943,7 +6072,10 @@ Kitsu API Search Results (up to 5 potential matches): ${kitsuData ? JSON.stringi
       if (!targetUrl) {
         return res.status(400).json({ success: false, error: 'Missing url or id parameter' });
       }
-      const result = await resolveMovieBoxMediaUrl(targetUrl);
+      const targetEp = req.query.ep ? parseInt(req.query.ep as string, 10) : undefined;
+      const targetSe = req.query.se ? parseInt(req.query.se as string, 10) : undefined;
+      const targetTitle = req.query.title as string | undefined;
+      const result = await resolveMovieBoxMediaUrl(targetUrl, targetEp, targetSe, targetTitle);
       console.log('[MovieBox API] Original Watch URL:', result.originalWatchUrl);
       console.log('[MovieBox API] Extracted Embed URL:', result.extractedEmbedUrl);
       console.log('[MovieBox API] Final Iframe URL:', result.iframeUrl);

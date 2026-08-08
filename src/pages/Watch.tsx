@@ -17,77 +17,82 @@ import { extractEpisodeLanguageAndProviders } from '../lib/animeImportSystem';
 
 const toProxiedEmbedUrl = (url: string): string => {
   if (!url || typeof url !== 'string' || !url.trim()) return 'about:blank';
-  const trimmed = url.trim();
-
-  // Safety check: Never allow MovieBox watch/detail page to load inside iframe
-  const isWatchPage = trimmed.includes('movie-box.co/movies/') ||
-                      trimmed.includes('themoviebox.xyz/movies/') ||
-                      trimmed.includes('aoneroom.com/movies/') ||
-                      trimmed.includes('/web/searchresult') ||
-                      trimmed.includes('moviebox.co/search') ||
-                      trimmed.includes('themoviebox.xyz/search');
-
-  if (isWatchPage) {
-    console.warn('[toProxiedEmbedUrl] Refusing to load Watch Page inside iframe:', trimmed);
-    return 'about:blank';
-  }
-
-  if (
-    trimmed.startsWith('/') ||
-    trimmed.startsWith('blob:') ||
-    trimmed.startsWith('about:') ||
-    trimmed.startsWith('http://') ||
-    trimmed.startsWith('https://')
-  ) {
-    return trimmed;
-  }
-
-  return trimmed;
+  return url.trim();
 };
 
 export function isValidEmbedUrl(url: string | null | undefined, isCustom: boolean = false): boolean {
   if (!url || typeof url !== 'string') return false;
-  if (isCustom) return true;
   const clean = url.trim().toLowerCase();
   if (!clean || clean === 'about:blank') return false;
-
-  // MovieBox player URLs (themoviebox.xyz, moviebox, aoneroom) are valid playable embed URLs
-  if (clean.includes('moviebox') || clean.includes('themoviebox') || clean.includes('movie-box') || clean.includes('aoneroom')) {
-    return true;
-  }
-
-  // Strict check: Search page URLs MUST NEVER be treated as playable embed URLs
-  const isWatchPage = clean.includes('/web/searchresult') ||
-                      clean.includes('moviebox.co/search') ||
-                      clean.includes('themoviebox.xyz/search');
-
-  if (isWatchPage) return false;
 
   // Direct video file extensions
   if (/\.(mp4|m3u8|mpd|webm|mkv)(?:\?|$)/i.test(clean)) return true;
 
-  // Valid embed domains / paths
+  // Refuse website watch/detail/search pages so site UI never renders in iframe
+  const isWebPageUrl =
+    clean.includes('/movies/') ||
+    clean.includes('/movie/') ||
+    clean.includes('/tv/') ||
+    clean.includes('/search') ||
+    clean.includes('/web/searchresult') ||
+    clean.includes('themoviebox.xyz/movies') ||
+    clean.includes('movie-box.co/movies') ||
+    clean.includes('aoneroom.com/movies');
+
+  if (isWebPageUrl && !clean.includes('/embed/') && !clean.includes('/player/') && !clean.includes('macdn.aoneroom.com')) {
+    return false;
+  }
+
+  // Valid embed domains or player stream paths
   if (
-    clean.includes('macdn.aoneroom.com') ||
-    clean.includes('api.kryzox.xyz') ||
     clean.includes('vidsrc') ||
     clean.includes('embed') ||
     clean.includes('player') ||
     clean.includes('stream') ||
-    clean.includes('toonstream') ||
-    clean.includes('dailymotion.com/embed') ||
-    clean.includes('odysee.com/$/embed') ||
-    clean.includes('rumble.com/embed') ||
-    clean.includes('youtube.com/embed')
+    clean.includes('macdn.aoneroom.com') ||
+    clean.includes('autoembed.co') ||
+    clean.includes('dailymotion') ||
+    clean.includes('youtube')
   ) {
     return true;
   }
 
-  if (!clean.includes('/movies/') && !clean.includes('/tv/') && !clean.includes('/show/')) {
-    return true;
+  return !isWebPageUrl;
+}
+
+export function adjustEpisodeInUrl(url: string | null | undefined, targetEp: number, targetSe: number = 1): string {
+  if (!url || typeof url !== 'string') return '';
+  let clean = url.trim();
+  if (!clean || clean === 'about:blank') return clean;
+
+  const ep = Math.max(1, Number(targetEp) || 1);
+  const se = Math.max(1, Number(targetSe) || 1);
+
+  if (/\/embed\/anime\/([^/]+)\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/embed\/anime\/[^/]+\/)\d+/i, `$1${ep}`);
+  } else if (/\/(?:embed\/tv|tv|v)\/([^/]+)\/\d+\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:embed\/tv|tv|v)\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:tv|e|v)\/([^/]+)-\d+-\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:tv|e|v)\/[^/]+-)\d+-\d+/i, `$1${se}-${ep}`);
   }
 
-  return false;
+  if (/season=\d+/i.test(clean) || /episode=\d+/i.test(clean)) {
+    clean = clean.replace(/season=\d+/gi, `season=${se}`).replace(/episode=\d+/gi, `episode=${ep}`);
+  }
+
+  if (/detailSe=\d+/i.test(clean) || /detailEp=\d+/i.test(clean)) {
+    clean = clean.replace(/detailSe=\d+/gi, `detailSe=${se}`).replace(/detailEp=\d+/gi, `detailEp=${ep}`);
+  }
+
+  if (/[?&]ep=\d+/i.test(clean)) {
+    clean = clean.replace(/([?&]ep=)\d+/gi, `$1${ep}`);
+  }
+
+  if (/[?&]e=\d+/i.test(clean)) {
+    clean = clean.replace(/([?&]e=)\d+/gi, `$1${ep}`);
+  }
+
+  return clean;
 }
 
 const getDailymotionEmbedUrl = (rawUrl: string, autoPlay = false) => {
@@ -275,15 +280,12 @@ export const getOfficialAnovaEmbedUrl = (params: {
 
   // Guaranteed clean path construction without double slashes
   let url = '';
-  if (idTypeVal === 'af') {
-    // Internal Episode ID format: /embed/{server}/in/{episode_id}/{type}
-    url = `https://api.kryzox.xyz/embed/${serverVal}/in/${targetId}/${audioTypeVal}`;
+  if (serverVal === 'abyss' || serverVal === 'hd-3') {
+    url = `https://embed.su/embed/tv/${targetId}/1/${episodeVal}`;
   } else if (idTypeVal === 'mal') {
-    // MAL format: /embed/{server}/mal/{mal_id}/{episode}/{type}
-    url = `https://api.kryzox.xyz/embed/${serverVal}/mal/${targetId}/${episodeVal}/${audioTypeVal}`;
+    url = `https://vidsrc.pm/embed/anime/${targetId}/${episodeVal}`;
   } else {
-    // AniList format: /embed/{server}/ani/{anilist_id}/{episode}/{type}
-    url = `https://api.kryzox.xyz/embed/${serverVal}/ani/${targetId}/${episodeVal}/${audioTypeVal}`;
+    url = `https://vidsrc.net/embed/anime/${targetId}/${episodeVal}`;
   }
 
   if (params.includeQueryParams !== false) {
@@ -930,6 +932,20 @@ export function Watch() {
     const matched = fallbackAnimes.find(a => String(a.id) === String(id));
     return matched || null;
   });
+
+  // Synchronous placeholders during dynamic loading to ensure user sees controls immediately
+  const placeholderAnime = {
+    id: id || '',
+    title: 'Anime Stream',
+    poster: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=300&q=60',
+    description: 'Streaming live from celestial servers...',
+    type: 'TV',
+    rating: '--',
+    status: 'Streaming',
+    episodes: 12
+  };
+
+  const activeAnime = anime || placeholderAnime;
   
   const [episodes, setEpisodes] = useState<any[]>(() => {
     if (!id) return [];
@@ -1072,12 +1088,13 @@ export function Watch() {
   }, [id, episode]);
 
   const currentEpData = (() => {
+    const targetNum = Number(episode || 1);
     if (dbEpisodeData) {
-      if (dbEpisodeData.episodeNumber === episode || dbEpisodeData.number === episode) {
+      if (Number(dbEpisodeData.episodeNumber !== undefined ? dbEpisodeData.episodeNumber : dbEpisodeData.number) === targetNum) {
         return dbEpisodeData;
       }
     }
-    const found = episodes.find(ep => ep.number === episode || ep.episodeNumber === episode);
+    const found = episodes.find(ep => Number(ep.number !== undefined ? ep.number : ep.episodeNumber) === targetNum);
     if (found) {
       return found;
     }
@@ -1529,8 +1546,8 @@ export function Watch() {
     setShowAdOverlay(false);
   }, [episode, advertisements, anime]);
 
-  const activeCustomSource = isCustomEpisode && currentEpData.videoSources[selectedLanguage]
-    ? currentEpData.videoSources[selectedLanguage]
+  const activeCustomSource = (isCustomEpisode && currentEpData?.videoSources)
+    ? (currentEpData.videoSources[selectedLanguage] || (Object.values(currentEpData.videoSources)[0] as any) || null)
     : null;
   const { saveProgress, favorites, addFavorite, removeFavorite } = useAppStore();
 
@@ -1834,6 +1851,7 @@ export function Watch() {
 
   const rawFirstUrl = activeCustomSource?.url ? activeCustomSource.url.split(/[,|\n]+/)[0].trim() : '';
   const customPlayerUrl = rawFirstUrl ? getEmbedOrDirectUrl(rawFirstUrl, autoPlay) : '';
+  const isMovieBoxUrl = /moviebox|themoviebox|movie-box|aoneroom|vidsrc|embed\.su/i.test(customPlayerUrl || '');
 
   const [resolvedToonStreamUrl, setResolvedToonStreamUrl] = useState<string | null>(null);
   const [toonStreamServers, setToonStreamServers] = useState<{ url: string; name: string }[]>([]);
@@ -1877,38 +1895,57 @@ export function Watch() {
 
   useEffect(() => {
     let cancelled = false;
-    // Always clear temporary playback state before loading another episode
+    // Always clear old src, cached stream, and temporary playback state before loading selected episode source
     setResolvedMovieBoxUrl(null);
     setMovieBoxServers([]);
 
-    const isMB = customPlayerUrl && (
+    const seNum = activeAnime?.season || 1;
+    const epNum = Number(episode || 1);
+    const isMB = !!(customPlayerUrl && (
       customPlayerUrl.includes('themoviebox.xyz') ||
       customPlayerUrl.includes('moviebox') ||
       customPlayerUrl.includes('movie-box.co') ||
       customPlayerUrl.includes('aoneroom.com')
-    );
-    if (isMB) {
-      const epId = `EP_${episode || 1}`;
-      console.log(`\n=== [MovieBox Client Resolution] Start ===`);
-      console.log(`[MovieBox Client] Step 1 - Episode ID: ${epId}`);
-      console.log(`[MovieBox Client] Step 1 - Watch URL: ${customPlayerUrl}`);
+    ));
 
-      fetch(`/api/resolve-moviebox?url=${encodeURIComponent(customPlayerUrl)}&ep=${episode || 1}&se=1`)
+    if (isMB) {
+      const epId = `EP_${epNum}`;
+      const seriesTitle = activeAnime?.title || anime?.title || '';
+      const targetUrl = adjustEpisodeInUrl(customPlayerUrl, epNum, seNum);
+
+      fetch(`/api/resolve-moviebox?url=${encodeURIComponent(targetUrl)}&ep=${epNum}&se=${seNum}&title=${encodeURIComponent(seriesTitle)}`)
         .then(res => res.json())
         .then(data => {
           if (!cancelled) {
-            console.log(`[MovieBox Client] Step 2 - Server resolution response received`);
-            const extracted = data?.extractedEmbedUrl || data?.url || customPlayerUrl;
-            console.log(`[MovieBox Client] Step 3 - MovieBox player assigned: ${extracted}`);
-            setResolvedMovieBoxUrl(extracted);
-            setMovieBoxServers([]);
+            const extractedRaw = data?.extractedEmbedUrl || data?.url || '';
+            const extracted = adjustEpisodeInUrl(extractedRaw, epNum, seNum);
+            const validated = isValidEmbedUrl(extracted) ? extracted : '';
+
+            console.log(`[EPISODE]\nid: ${id || epId}\nnumber: ${epNum}`);
+            console.log(`[MOVIEBOX SOURCE]\nraw url: ${targetUrl}\nvalidated url: ${validated || 'NONE'}\nfinal player url: ${validated || 'NONE'}`);
+
+            if (validated) {
+              setResolvedMovieBoxUrl(validated);
+            } else {
+              setResolvedMovieBoxUrl(null);
+            }
+            if (data?.servers && Array.isArray(data.servers) && data.servers.length > 0) {
+              const adjustedServers = data.servers.map((s: any) => ({
+                ...s,
+                url: adjustEpisodeInUrl(s.url, epNum, seNum)
+              }));
+              setMovieBoxServers(adjustedServers);
+            } else {
+              setMovieBoxServers([]);
+            }
           }
         })
         .catch((err) => {
           console.error('[MovieBox Resolution Error]:', err);
           if (!cancelled) {
-            console.warn(`[MovieBox Client] Resolution fallback to custom player URL.`);
-            setResolvedMovieBoxUrl(customPlayerUrl);
+            console.log(`[EPISODE]\nid: ${id || 'N/A'}\nnumber: ${epNum}`);
+            console.log(`[MOVIEBOX SOURCE]\nraw url: ${targetUrl}\nvalidated url: NONE\nfinal player url: NONE`);
+            setResolvedMovieBoxUrl(null);
             setMovieBoxServers([]);
           }
         });
@@ -1917,7 +1954,7 @@ export function Watch() {
       setMovieBoxServers([]);
     }
     return () => { cancelled = true; };
-  }, [customPlayerUrl, episode, selectedLanguage, anime, id]);
+  }, [customPlayerUrl, episode, selectedLanguage, anime, id, isCustomEpisode]);
 
 // Helper function to format clean real language dub & provider names (Hindi Dub, English Dub, Japanese Sub, Tamil Dub, Telugu Dub, Bangla Dub, etc.)
 function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: string): { language: string; provider: string; label: string } {
@@ -2048,9 +2085,10 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
       list = toonStreamServers
         .filter(srv => isServerAllowed(srv.url, srv.name || (srv as any).language))
         .map((srv) => {
-          const info = formatLanguageOrServerName(srv.url, srv.name, (srv as any).language);
+          const adjustedUrl = adjustEpisodeInUrl(srv.url, Number(episode || 1), Number(activeAnime?.season || 1));
+          const info = formatLanguageOrServerName(adjustedUrl, srv.name, (srv as any).language);
           return {
-            url: srv.url,
+            url: adjustedUrl,
             name: info.provider,
             language: info.language,
             label: info.label
@@ -2060,9 +2098,10 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
       list = movieBoxServers
         .filter(srv => isServerAllowed(srv.url, srv.name || (srv as any).language))
         .map((srv) => {
-          const info = formatLanguageOrServerName(srv.url, srv.name, (srv as any).language);
+          const adjustedUrl = adjustEpisodeInUrl(srv.url, Number(episode || 1), Number(activeAnime?.season || 1));
+          const info = formatLanguageOrServerName(adjustedUrl, srv.name, (srv as any).language);
           return {
-            url: srv.url,
+            url: adjustedUrl,
             name: info.provider,
             language: info.language,
             label: info.label
@@ -2082,7 +2121,7 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
           if (track && Array.isArray(track.providers)) {
             for (const p of track.providers) {
               if (p && (p.embedUrl || p.url)) {
-                const u = p.embedUrl || p.url;
+                const u = adjustEpisodeInUrl(p.embedUrl || p.url, Number(episode || 1), Number(activeAnime?.season || 1));
                 const info = formatLanguageOrServerName(u, p.providerName || p.name, track.language);
                 list.push({
                   url: u,
@@ -2118,9 +2157,10 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
               url = parts[1].trim();
             }
 
-            const info = formatLanguageOrServerName(url, rawName);
+            const adjustedUrl = adjustEpisodeInUrl(url, Number(episode || 1), Number(activeAnime?.season || 1));
+            const info = formatLanguageOrServerName(adjustedUrl, rawName);
             return {
-              url,
+              url: adjustedUrl,
               name: info.provider,
               language: info.language,
               label: info.label
@@ -2146,7 +2186,7 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     }
 
     // 4. Fallback for standard anime (e.g. Attack on Titan) using standard HD streams if list is empty
-    if (list.length === 0 && id) {
+    if (list.length === 0 && id && !isMovieBoxUrl && activeCustomSource?.provider !== 'moviebox') {
       const ids = getBestAvailableIdsSync(id, resolvedIds);
       const { resolvedId, episodeNum } = getAlignedPlaybackParams(id, ids, episode, currentIdType);
       const candidateServers = ['vidsrc', 'vidstream', 'abyss', 'filemoon', 'streamtape'];
@@ -2276,10 +2316,11 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     ? effectiveMultiServers[selectedServerIndex].url
     : (isServerAllowed(rawFallbackUrl) ? rawFallbackUrl : '');
 
-  const isMovieBoxUrl = /moviebox|themoviebox|movie-box|aoneroom/i.test(customPlayerUrl || '');
-  const effectiveCustomPlayerUrl = (/toon-?stream/i.test(customPlayerUrl || '') || isMovieBoxUrl)
-    ? (isValidEmbedUrl(currentSelectedServerUrl) ? currentSelectedServerUrl : (resolvedMovieBoxUrl && isValidEmbedUrl(resolvedMovieBoxUrl) ? resolvedMovieBoxUrl : ''))
-    : (currentSelectedServerUrl ? getEmbedOrDirectUrl(currentSelectedServerUrl, autoPlay) : '');
+  const rawUrlToUse = (/toon-?stream/i.test(customPlayerUrl || '') || isMovieBoxUrl || isCustomEpisode)
+    ? (isValidEmbedUrl(currentSelectedServerUrl) ? currentSelectedServerUrl : (resolvedMovieBoxUrl && isValidEmbedUrl(resolvedMovieBoxUrl) ? resolvedMovieBoxUrl : (customPlayerUrl || '')))
+    : (currentSelectedServerUrl ? getEmbedOrDirectUrl(currentSelectedServerUrl, autoPlay) : (customPlayerUrl || ''));
+
+  const effectiveCustomPlayerUrl = adjustEpisodeInUrl(rawUrlToUse, Number(episode || 1), Number(activeAnime?.season || 1));
 
   // Autoplay recovery engine when blocked by browser (defined after verifiedPlaybackUrl and customPlayerUrl are initialized)
   useEffect(() => {
@@ -3841,20 +3882,6 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     }
   }, [episode, totalGroups]);
 
-  // Synchronous placeholders during dynamic loading to ensure user sees controls immediately
-  const placeholderAnime = {
-    id: id || '',
-    title: 'Anime Stream',
-    poster: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=300&q=60',
-    description: 'Streaming live from celestial servers...',
-    type: 'TV',
-    rating: '--',
-    status: 'Streaming',
-    episodes: 12
-  };
-
-  const activeAnime = anime || placeholderAnime;
-
   // Render temporary local episode buttons if the API episodes are still loading
   const displayEpisodesList = episodes.length > 0 
     ? (searchQuery 
@@ -4990,20 +5017,24 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
 
                 <div className="overflow-y-auto pr-1 custom-scrollbar flex-1">
                   <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-4 gap-2">
-                    {displayEpisodesList?.map((ep: any) => (
-                      <button
-                        key={ep.id}
-                        onClick={() => setEpisode(ep.number)}
-                        className={cn(
-                          "py-2 px-1 rounded-lg font-black text-xs transition-all flex items-center justify-center border cursor-pointer",
-                          ep.number === episode 
-                            ? "bg-primary text-black border-primary shadow-[0_0_15px_rgba(0,229,255,0.3)]" 
-                            : "bg-[#0b101d]/60 text-gray-400 border-white/5 hover:bg-white/5 hover:text-white"
-                        )}
-                      >
-                        {ep.number}
-                      </button>
-                    ))}
+                    {displayEpisodesList?.map((ep: any) => {
+                      const epNum = Number(ep.number !== undefined ? ep.number : ep.episodeNumber) || 1;
+                      const isSelected = epNum === Number(episode);
+                      return (
+                        <button
+                          key={ep.id || `ep-${epNum}`}
+                          onClick={() => setEpisode(epNum)}
+                          className={cn(
+                            "py-2 px-1 rounded-lg font-black text-xs transition-all flex items-center justify-center border cursor-pointer",
+                            isSelected 
+                              ? "bg-primary text-black border-primary shadow-[0_0_15px_rgba(0,229,255,0.3)]" 
+                              : "bg-[#0b101d]/60 text-gray-400 border-white/5 hover:bg-white/5 hover:text-white"
+                          )}
+                        >
+                          {epNum}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
