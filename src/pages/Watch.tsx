@@ -70,10 +70,12 @@ export function adjustEpisodeInUrl(url: string | null | undefined, targetEp: num
 
   if (/\/embed\/anime\/([^/]+)\/\d+/i.test(clean)) {
     clean = clean.replace(/(\/embed\/anime\/[^/]+\/)\d+/i, `$1${ep}`);
-  } else if (/\/(?:embed\/tv|tv|v)\/([^/]+)\/\d+\/\d+/i.test(clean)) {
-    clean = clean.replace(/(\/(?:embed\/tv|tv|v)\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
-  } else if (/\/(?:tv|e|v)\/([^/]+)-\d+-\d+/i.test(clean)) {
-    clean = clean.replace(/(\/(?:tv|e|v)\/[^/]+-)\d+-\d+/i, `$1${se}-${ep}`);
+  } else if (/\/(?:embed\/tv|tv|v|show|watch|e)\/([^/]+)\/\d+\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:embed\/tv|tv|v|show|watch|e)\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:embed\/tv|tv|v|show|watch|e)\/([^/]+)\/\d+(?:\/)?$/i.test(clean)) {
+    clean = clean.replace(/(\/(?:embed\/tv|tv|v|show|watch|e)\/[^/]+\/)\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:tv|e|v|show|watch)\/([^/]+)-\d+-\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:tv|e|v|show|watch)\/[^/]+-)\d+-\d+/i, `$1${se}-${ep}`);
   }
 
   if (/season=\d+/i.test(clean) || /episode=\d+/i.test(clean)) {
@@ -90,6 +92,11 @@ export function adjustEpisodeInUrl(url: string | null | undefined, targetEp: num
 
   if (/[?&]e=\d+/i.test(clean)) {
     clean = clean.replace(/([?&]e=)\d+/gi, `$1${ep}`);
+  }
+
+  if ((clean.includes('moviebox') || clean.includes('aoneroom')) && !/detailEp=\d+/i.test(clean) && !/episode=\d+/i.test(clean) && !/\/\d+\/\d+/i.test(clean)) {
+    const sep = clean.includes('?') ? '&' : '?';
+    clean = `${clean}${sep}detailSe=${se}&detailEp=${ep}`;
   }
 
   return clean;
@@ -2311,14 +2318,15 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     }
   }, [effectiveMultiServers, selectedServerIndex]);
 
-  const rawFallbackUrl = resolvedToonStreamUrl || resolvedMovieBoxUrl || (isValidEmbedUrl(customPlayerUrl) ? customPlayerUrl : '');
+  const epAdjustedCustomUrl = adjustEpisodeInUrl(customPlayerUrl, Number(episode || 1), Number(activeAnime?.season || 1));
+  const rawFallbackUrl = resolvedToonStreamUrl || resolvedMovieBoxUrl || (isValidEmbedUrl(epAdjustedCustomUrl) ? epAdjustedCustomUrl : '');
   const currentSelectedServerUrl = (effectiveMultiServers.length > 0 && effectiveMultiServers[selectedServerIndex])
     ? effectiveMultiServers[selectedServerIndex].url
     : (isServerAllowed(rawFallbackUrl) ? rawFallbackUrl : '');
 
   const rawUrlToUse = (/toon-?stream/i.test(customPlayerUrl || '') || isMovieBoxUrl || isCustomEpisode)
-    ? (isValidEmbedUrl(currentSelectedServerUrl) ? currentSelectedServerUrl : (resolvedMovieBoxUrl && isValidEmbedUrl(resolvedMovieBoxUrl) ? resolvedMovieBoxUrl : (customPlayerUrl || '')))
-    : (currentSelectedServerUrl ? getEmbedOrDirectUrl(currentSelectedServerUrl, autoPlay) : (customPlayerUrl || ''));
+    ? (isValidEmbedUrl(currentSelectedServerUrl) ? currentSelectedServerUrl : (resolvedMovieBoxUrl && isValidEmbedUrl(resolvedMovieBoxUrl) ? resolvedMovieBoxUrl : (epAdjustedCustomUrl || '')))
+    : (currentSelectedServerUrl ? getEmbedOrDirectUrl(currentSelectedServerUrl, autoPlay) : (epAdjustedCustomUrl || ''));
 
   const effectiveCustomPlayerUrl = adjustEpisodeInUrl(rawUrlToUse, Number(episode || 1), Number(activeAnime?.season || 1));
 
@@ -2889,7 +2897,7 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
       skipOutro: autoSkip
     });
     
-    // Instantly bypass verification checks to force instant direct iframe loading exactly as requested (using 4anime)
+    // Instantly bypass verification checks to force instant direct iframe loading exactly as requested
     return { url: candidateUrl, success: true, status: 'BYPASSED' };
   };
 
@@ -3246,6 +3254,7 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     setHasRefreshedEpisodes(false);
     consecutiveFailuresRef.current = 0;
     linkAcquireRetryCountRef.current = 0;
+    lastSuccessParamsRef.current = null;
   }, [id, episode, server, audio]);
 
   useEffect(() => {
@@ -3320,18 +3329,17 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
     }
 
     if (isCustomEpisode) {
-      // Protect custom playback immediately
-      lastSuccessParamsRef.current = {
-        id: id || '',
-        episode,
-        audio,
-        server,
-        idType: currentIdType,
-        anilistId: currentSyncIds.anilistId,
-        animoId: currentSyncIds.animoId,
-        malId: currentSyncIds.malId
-      };
-      setVerifiedPlaybackUrl(customPlayerUrl);
+      const epNum = Number(episode || 1);
+      const seNum = Number(activeAnime?.season || 1);
+      const epAdjustedCustomUrl = adjustEpisodeInUrl(customPlayerUrl, epNum, seNum);
+      const activeUrlToUse = resolvedMovieBoxUrl || epAdjustedCustomUrl;
+
+      if (activeUrlToUse !== verifiedPlaybackUrl) {
+        console.log(`[Custom Sync] Setting episode ${epNum} playback URL:`, activeUrlToUse);
+        setVerifiedPlaybackUrl(activeUrlToUse);
+        setIsIframeLoading(true);
+        setPlayerError(null);
+      }
       return;
     }
     if (!id) {
@@ -3343,7 +3351,7 @@ function formatLanguageOrServerName(sUrl: string, rawName?: string, rawLang?: st
       return;
     }
     runPlaybackPipeline(server, currentIdType, malRetryCount);
-  }, [id, episode, audio, server, currentIdType, malRetryCount, isCustomEpisode, customPlayerUrl, isUsingAnovaBackup, resolvedIds]);
+  }, [id, episode, audio, server, currentIdType, malRetryCount, isCustomEpisode, customPlayerUrl, resolvedMovieBoxUrl, isUsingAnovaBackup, resolvedIds]);
 
   // Dedicated effect to fetch and set AnOvA backup stream URLs when in backup mode
   useEffect(() => {

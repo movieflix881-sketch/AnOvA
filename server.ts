@@ -230,8 +230,12 @@ function adjustEpisodeInUrl(url: string | null | undefined, targetEp: number, ta
 
   if (/\/embed\/anime\/([^/]+)\/\d+/i.test(clean)) {
     clean = clean.replace(/(\/embed\/anime\/[^/]+\/)\d+/i, `$1${ep}`);
-  } else if (/\/embed\/tv\/([^/]+)\/\d+\/\d+/i.test(clean)) {
-    clean = clean.replace(/(\/embed\/tv\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:embed\/tv|tv|v|show|watch|e)\/([^/]+)\/\d+\/\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:embed\/tv|tv|v|show|watch|e)\/[^/]+\/)\d+\/\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:embed\/tv|tv|v|show|watch|e)\/([^/]+)\/\d+(?:\/)?$/i.test(clean)) {
+    clean = clean.replace(/(\/(?:embed\/tv|tv|v|show|watch|e)\/[^/]+\/)\d+/i, `$1${se}/${ep}`);
+  } else if (/\/(?:tv|e|v|show|watch)\/([^/]+)-\d+-\d+/i.test(clean)) {
+    clean = clean.replace(/(\/(?:tv|e|v|show|watch)\/[^/]+-)\d+-\d+/i, `$1${se}-${ep}`);
   }
 
   if (/season=\d+/i.test(clean) || /episode=\d+/i.test(clean)) {
@@ -244,6 +248,15 @@ function adjustEpisodeInUrl(url: string | null | undefined, targetEp: number, ta
 
   if (/[?&]ep=\d+/i.test(clean)) {
     clean = clean.replace(/([?&]ep=)\d+/gi, `$1${ep}`);
+  }
+
+  if (/[?&]e=\d+/i.test(clean)) {
+    clean = clean.replace(/([?&]e=)\d+/gi, `$1${ep}`);
+  }
+
+  if ((clean.includes('moviebox') || clean.includes('aoneroom')) && !/detailEp=\d+/i.test(clean) && !/episode=\d+/i.test(clean) && !/\/\d+\/\d+/i.test(clean)) {
+    const sep = clean.includes('?') ? '&' : '?';
+    clean = `${clean}${sep}detailSe=${se}&detailEp=${ep}`;
   }
 
   return clean;
